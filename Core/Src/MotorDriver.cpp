@@ -7,20 +7,45 @@
 
 #include "MotorDriver.hpp"
 
-MotorPwm::MotorPwm(TIM_HandleTypeDef* timer, uint32_t channel,
-					uint16_t input_min, uint16_t duty_min,
-					uint16_t duty_max, uint16_t blast_duty,
-					uint16_t blast_time)
-					:timer_(timer), channel_(channel),
-					 input_min_(input_min),duty_min_(duty_min),
-					 duty_max_(duty_max), blast_duty_(blast_duty),
-					 blast_time_(blast_time)
+namespace
 {
-	HAL_TIM_PWM_Start(timer_, channel_);
+constexpr uint16_t kPercentMax = 100u;
 }
 
-void MotorPwm::MotorRotationTurn(uint8_t rotation)
-{}
+uint16_t MotorPwm::ClampPercent(uint16_t value)
+{
+    return (value > kPercentMax) ? kPercentMax : value;
+}
+
+MotorPwm::MotorPwm(TIM_HandleTypeDef* timer, uint32_t channel,
+                   uint16_t input_min, uint16_t duty_min,
+                   uint16_t duty_max, uint16_t blast_duty,
+                   uint16_t blast_time)
+    : timer_(timer),
+      channel_(channel),
+      input_min_(ClampPercent(input_min)),
+      duty_min_(ClampPercent(duty_min)),
+      duty_max_(ClampPercent(duty_max)),
+      blast_duty_(ClampPercent(blast_duty)),
+      blast_time_(blast_time)
+{
+    if (duty_min_ > duty_max_)
+    {
+        const uint16_t tmp = duty_min_;
+        duty_min_ = duty_max_;
+        duty_max_ = tmp;
+    }
+
+    if (input_min_ >= kPercentMax)
+    {
+        input_min_ = kPercentMax - 1u;
+    }
+
+    if (timer_ != nullptr)
+    {
+        HAL_TIM_PWM_Start(timer_, channel_);
+    }
+}
 
 
 //void MotorPwm::MotorSpeed(uint8_t percent)
@@ -93,15 +118,23 @@ void MotorPwm::MotorRotationTurn(uint8_t rotation)
 
 void MotorPwm::MotorSpeed(uint8_t percent)
 {
-    const uint32_t now_ms          = HAL_GetTick();
-    const uint32_t period_plus_one = __HAL_TIM_GET_AUTORELOAD(timer_) + 1u;
+    if (timer_ == nullptr)
+    {
+        return;
+    }
 
-    if (percent > 100) percent = 100;
+    if (percent > kPercentMax)
+    {
+        percent = kPercentMax;
+    }
+
+    const uint32_t now_ms = HAL_GetTick();
+    const uint32_t period_plus_one = __HAL_TIM_GET_AUTORELOAD(timer_) + 1u;
 
     // 1) Martwa strefa: STOP i reset
     if (percent < input_min_)
     {
-        blast_active = 0;
+        blast_active = 0u;
         prev_speed_percent = percent;
         __HAL_TIM_SET_COMPARE(timer_, channel_, 0u);
         return;
@@ -115,20 +148,20 @@ void MotorPwm::MotorSpeed(uint8_t percent)
 
     if (start_edge)
     {
-        blast_active = 1;
+        blast_active = 1u;
         blast_end_ms = now_ms + blast_time_;
     }
 
     // 4) Jeśli użytkownik schodzi w dół – nie trzymaj kopa
     if (blast_active && !increasing)
     {
-        blast_active = 0;
+        blast_active = 0u;
     }
 
     // 5) Jeśli czas blasta minął – wyłącz
     if (blast_active && (int32_t)(now_ms - blast_end_ms) >= 0)
     {
-        blast_active = 0;
+        blast_active = 0u;
     }
 
     // 6) Mapowanie percent -> duty (tu liniowo dla lepszego dołu)
