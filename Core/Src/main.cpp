@@ -27,26 +27,44 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-struct PercentRamp
+enum class RideState : uint8_t
 {
-    uint8_t  from         = 0;
-    uint8_t  value        = 0;
-    uint8_t  target       = 100;
-    uint32_t start_ms     = 0;
-    uint32_t duration_ms  = 5000;
-    uint8_t  active       = 0;
+    Stop = 0u,
+    RideForward,
+    RideBackward,
+    RideForwardRamp,
+    RideBackwardRamp
 };
 
-PercentRamp ramp;
-
-enum rideStatus {stop=0, rideForward = 1, rideBackward=2, rideForwardRamp, rideBackwardRamp};
-
-typedef struct
+struct PercentRamp
 {
-    rideStatus stableState;
-    rideStatus lastRawState;
-    uint32_t   lastChangeTick;
-} DebounceThrottle_t;
+    uint8_t  from = 0u;
+    uint8_t  value = 0u;
+    uint8_t  target = 100u;
+    uint32_t start_ms = 0u;
+    uint32_t duration_ms = 5000u;
+    bool     active = false;
+};
+
+struct DebounceThrottle
+{
+    RideState stable_state = RideState::Stop;
+    RideState last_raw_state = RideState::Stop;
+    uint32_t  last_change_tick = 0u;
+};
+
+struct MotorControlState
+{
+    RideState rider = RideState::Stop;
+    RideState previous_rider = RideState::Stop;
+    RideState motor = RideState::Stop;
+    RideState previous_motor = RideState::Stop;
+    bool motor_already_stopped = true;
+    bool reached_full_power = false;
+    uint8_t percent = 0u;
+    uint32_t brake_from_time_ms = 0u;
+    uint32_t brake_interval_ms = 0u;
+};
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -62,30 +80,49 @@ typedef struct
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-DebounceThrottle_t throttleDebounce;
-static const uint32_t debounceThrottle_time = 100; // ms
+namespace
+{
+constexpr uint8_t kPercentMin = 0u;
+constexpr uint8_t kPercentMax = 100u;
+constexpr uint8_t kRampStartPercent = 5u;
+constexpr uint8_t kForwardMaxPercent = 90u;
+constexpr uint8_t kBackwardMaxPercent = 90u;
+constexpr uint8_t kBrakeHighThresholdPercent = 60u;
+constexpr uint8_t kBrakeMidThresholdPercent = 50u;
+constexpr uint8_t kBrakeHighTargetPercent = 50u;
+constexpr uint8_t kBrakeMidTargetPercent = 40u;
 
-rideStatus statusRider = stop;
-rideStatus statusRider_last = stop;
-rideStatus statusMotor = stop;
-rideStatus last_statusMotor = stop;
-bool motorAlreadyStopped = true;
+constexpr uint32_t kThrottleDebounceTimeMs = 100u;
+constexpr uint32_t kSoftStartRampTimeMs = 6000u;
+constexpr uint32_t kBrakeIntervalShortMs = 500u;
+constexpr uint32_t kBrakeIntervalLongMs = 800u;
 
-uint16_t percent = 0;
-IMotor* motors = nullptr;
+PercentRamp ramp;
+DebounceThrottle throttle_debounce;
+MotorControlState motor_state;
+IMotor* motor = nullptr;
+}
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
 
-void RampStart(PercentRamp& r, uint8_t from, uint8_t to, uint32_t duration_ms);
-uint8_t RampUpdate(PercentRamp& r);
+void RampStart(PercentRamp& ramp, uint8_t from, uint8_t to, uint32_t duration_ms);
+uint8_t RampUpdate(PercentRamp& ramp);
 
-rideStatus DebounceThrottle_Update();
-rideStatus GetRiderThrottleInfo();
-rideStatus SetMotorBaseOnUserThrottle(rideStatus& throttle, PercentRamp& r);
+void InitThrottleDebounce();
+RideState DebounceThrottle_Update();
+RideState GetRiderThrottleInfo();
+RideState GetRequestedMotorState(RideState throttle);
 
+void StartForwardRamp(uint32_t now_ms);
+void StartBackwardRamp(uint32_t now_ms);
+void HandleForwardState(uint32_t now_ms);
+void HandleBackwardState(uint32_t now_ms);
+void HandleStopState(uint32_t now_ms);
+
+void ApplyMotorSpeed(uint8_t percent);
 void RideForward();
 void RideBackward();
 void EnginesStop();
@@ -128,24 +165,15 @@ int main(void)
   //MX_TIM1_Init();
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
-  MotorPwm motorSoftStart(&htim3,TIM_CHANNEL_1, 2, 38,100,60,2000u);
-  motors = &motorSoftStart;
+  MotorPwm motor_soft_start(&htim3, TIM_CHANNEL_1, 2u, 38u, 100u, 60u, 2000u);
+  motor = &motor_soft_start;
   EnginesStop();
 
+  InitThrottleDebounce();
 
-  throttleDebounce.stableState   = stop;
-  throttleDebounce.lastRawState  = stop;
-  throttleDebounce.lastChangeTick = HAL_GetTick();
-
-  uint16_t percentForwardMax 	= 90;
-  uint16_t percentBackwardMax 	= 90;
-  bool ReachedFullPower 		= false;
-
-  uint32_t TimeNOW = HAL_GetTick();
-  uint32_t break_FromTime = TimeNOW;
-  uint32_t break_Time = 500; // 500 ms
-  uint32_t break_Time_Short = 500; // 500 ms
-  uint32_t break_TimeLong =800;
+  const uint32_t now_ms = HAL_GetTick();
+  motor_state.brake_from_time_ms = now_ms;
+  motor_state.brake_interval_ms = kBrakeIntervalShortMs;
 
   /* USER CODE END 2 */
 
@@ -153,149 +181,37 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-	  TimeNOW = HAL_GetTick();
-	  statusRider = GetRiderThrottleInfo();
+      const uint32_t now_ms = HAL_GetTick();
+      motor_state.rider = DebounceThrottle_Update();
 
-	  if(statusRider_last != statusRider)
-	  {
-		  statusRider_last = statusRider;
+      if (motor_state.previous_rider != motor_state.rider)
+      {
+          motor_state.previous_rider = motor_state.rider;
+      }
 
-	  }
+      switch (motor_state.motor)
+      {
+          case RideState::RideForwardRamp:
+              StartForwardRamp(now_ms);
+              break;
 
-	  switch(statusMotor)
-	  {
-		  case rideForwardRamp:
-		  {
-			  motorAlreadyStopped = false;
-			  ReachedFullPower = false;
-			  RampStart(ramp, 5, percentForwardMax, 6000);
-			  RideForward();
-			  statusMotor = rideForward;
-			  last_statusMotor = rideForwardRamp;
-			  break_Time = break_Time_Short;
+          case RideState::RideForward:
+              HandleForwardState(now_ms);
+              break;
 
-			  break;
-		  }
+          case RideState::RideBackwardRamp:
+              StartBackwardRamp(now_ms);
+              break;
 
-		  case rideForward:
-		  {
-			  if(ReachedFullPower == false)
-			  {
-				  percent = RampUpdate(ramp);
-				  motors->MotorSpeed(percent);
-			  }
+          case RideState::RideBackward:
+              HandleBackwardState(now_ms);
+              break;
 
-			  if(percent >= percentForwardMax)
-			  {
-				  break_Time = break_TimeLong;
-				  ReachedFullPower = true;
-			  }
-
-
-			  if(statusRider != rideForward)
-			  {
-				  statusMotor = stop;
-				  break_FromTime = TimeNOW;
-			  }
-
-			  last_statusMotor = rideForward;
-			  break;
-		  }
-
-		  case rideBackwardRamp:
-		  {
-			  motorAlreadyStopped = false;
-			  ReachedFullPower = false;
-			  RampStart(ramp, 5, percentBackwardMax, 6000);
-			  RideBackward();
-			  statusMotor = rideBackward;
-			  last_statusMotor = rideBackwardRamp;
-			  break_Time = break_Time_Short;
-			  break;
-		  }
-
-		  case rideBackward:
-		  {
-			  if(ReachedFullPower == false)
-				  percent = RampUpdate(ramp);
-
-			  if(percent >= percentBackwardMax)
-			  {
-				  break_Time = break_TimeLong;
-				  ReachedFullPower = true;
-			  }
-
-			  motors->MotorSpeed(percent);
-
-			  if(statusRider != rideBackward)
-			  {
-				  statusMotor = stop;
-				  break_FromTime = TimeNOW;
-			  }
-
-
-			  last_statusMotor = rideBackward;
-			  break;
-		  }
-
-		  case stop:
-		  {
-
-			if (!motorAlreadyStopped)
-			{
-				if ((TimeNOW - break_FromTime) >= break_Time)
-				{
-					break_FromTime = TimeNOW;
-					break_Time = break_Time_Short;
-
-
-					if ((last_statusMotor == rideBackward || last_statusMotor == rideForward))
-					{
-	//					  if(percent>=90){
-	//						  motors->MotorSpeed(80);
-	//						  percent = 80;
-	//					  }
-	//
-	//					  else if(percent>=80){
-	//						  motors->MotorSpeed(70);
-	//						  percent = 70;
-	//					  }
-	//
-	//					  else if(percent>=70){
-	//						  motors->MotorSpeed(60);
-	//						  percent = 60;
-	//					  }
-	//					  else
-
-						if (percent >= 60) {
-							percent = 50;
-							motors->MotorSpeed(percent);
-						    ramp.value    = percent;
-						    ramp.from    = percent;
-						    ramp.start_ms    = HAL_GetTick();
-						    ramp.duration_ms      = 2000;
-						    ramp.active      = 1;
-						} else if (percent >= 50) {
-							percent = 40;
-							motors->MotorSpeed(percent);
-						    ramp.value    = percent;
-						    ramp.from    = percent;
-						    ramp.start_ms    = HAL_GetTick();
-						    ramp.duration_ms      = 3000;
-						    ramp.active      = 1;
-						} else {
-							EnginesStop();
-							motorAlreadyStopped = true;
-						}
-						ReachedFullPower = false;
-					}
-				}
-			}
-			statusMotor = SetMotorBaseOnUserThrottle(statusRider, ramp);
-
-			break;
-		}
-	  }
+          case RideState::Stop:
+          default:
+              HandleStopState(now_ms);
+              break;
+      }
 
     /* USER CODE END WHILE */
 
@@ -353,130 +269,274 @@ void SystemClock_Config(void)
 
 /* USER CODE BEGIN 4 */
 
-void RampStart(PercentRamp& r, uint8_t from, uint8_t to, uint32_t duration_ms)
+void RampStart(PercentRamp& ramp, uint8_t from, uint8_t to, uint32_t duration_ms)
 {
-    r.from        = from;
-    r.value       = from;
-    r.target      = to;
-    r.start_ms    = HAL_GetTick();
-    r.duration_ms = duration_ms;
-    r.active      = 1;
+    ramp.from = from;
+    ramp.value = from;
+    ramp.target = to;
+    ramp.start_ms = HAL_GetTick();
+    ramp.duration_ms = duration_ms;
+    ramp.active = (duration_ms > 0u) && (from != to);
+
+    if (!ramp.active)
+    {
+        ramp.value = to;
+    }
 }
 
-uint8_t RampUpdate(PercentRamp& r)
+uint8_t RampUpdate(PercentRamp& ramp)
 {
-    if (!r.active) return r.value;
-
-    uint32_t now = HAL_GetTick();
-    uint32_t elapsed = now - r.start_ms;
-
-    if (elapsed >= r.duration_ms)
+    if (!ramp.active)
     {
-        r.value  = r.target;
-        r.active = 0;
-        return r.value;
+        return ramp.value;
     }
 
-    // interpolacja: from -> target
-    uint32_t range = (uint32_t)(r.target - r.from);
-    uint32_t val = (uint32_t)r.from + (elapsed * range) / r.duration_ms;
-    r.value = (uint8_t)val;
+    const uint32_t now_ms = HAL_GetTick();
+    const uint32_t elapsed_ms = now_ms - ramp.start_ms;
 
-    return r.value;
-}
-
-rideStatus DebounceThrottle_Update()
-{
-    rideStatus raw = GetRiderThrottleInfo();
-    uint32_t now = HAL_GetTick();
-
-    if (raw != throttleDebounce.lastRawState)
+    if (elapsed_ms >= ramp.duration_ms)
     {
-        throttleDebounce.lastRawState = raw;
-        throttleDebounce.lastChangeTick = now;
+        ramp.value = ramp.target;
+        ramp.active = false;
+        return ramp.value;
+    }
+
+    const int32_t from = static_cast<int32_t>(ramp.from);
+    const int32_t target = static_cast<int32_t>(ramp.target);
+    const int32_t range = target - from;
+    const int32_t value = from + static_cast<int32_t>((static_cast<int64_t>(elapsed_ms) * range) / ramp.duration_ms);
+
+    if (value <= static_cast<int32_t>(kPercentMin))
+    {
+        ramp.value = kPercentMin;
+    }
+    else if (value >= static_cast<int32_t>(kPercentMax))
+    {
+        ramp.value = kPercentMax;
     }
     else
     {
-        if ((now - throttleDebounce.lastChangeTick) >= debounceThrottle_time)
+        ramp.value = static_cast<uint8_t>(value);
+    }
+
+    return ramp.value;
+}
+
+void InitThrottleDebounce()
+{
+    throttle_debounce.stable_state = RideState::Stop;
+    throttle_debounce.last_raw_state = RideState::Stop;
+    throttle_debounce.last_change_tick = HAL_GetTick();
+}
+
+RideState DebounceThrottle_Update()
+{
+    const RideState raw_state = GetRiderThrottleInfo();
+    const uint32_t now_ms = HAL_GetTick();
+
+    if (raw_state != throttle_debounce.last_raw_state)
+    {
+        throttle_debounce.last_raw_state = raw_state;
+        throttle_debounce.last_change_tick = now_ms;
+    }
+    else if ((now_ms - throttle_debounce.last_change_tick) >= kThrottleDebounceTimeMs)
+    {
+        throttle_debounce.stable_state = raw_state;
+    }
+
+    return throttle_debounce.stable_state;
+}
+
+RideState GetRiderThrottleInfo()
+{
+    if (GPIO_PIN_SET != HAL_GPIO_ReadPin(Input_PA7_rideForward_GPIO_Port, Input_PA7_rideForward_Pin))
+    {
+        return RideState::RideForward;
+    }
+
+    if (GPIO_PIN_SET != HAL_GPIO_ReadPin(Input_PA6_RideBackward_GPIO_Port, Input_PA6_RideBackward_Pin))
+    {
+        return RideState::RideBackward;
+    }
+
+    return RideState::Stop;
+}
+
+RideState GetRequestedMotorState(RideState throttle)
+{
+    if (throttle == RideState::RideForward)
+    {
+        return motor_state.motor_already_stopped ? RideState::RideForwardRamp : RideState::RideForward;
+    }
+
+    if (throttle == RideState::RideBackward)
+    {
+        return motor_state.motor_already_stopped ? RideState::RideBackwardRamp : RideState::RideBackward;
+    }
+
+    return RideState::Stop;
+}
+
+void StartForwardRamp(uint32_t now_ms)
+{
+    (void)now_ms;
+
+    motor_state.motor_already_stopped = false;
+    motor_state.reached_full_power = false;
+    RampStart(ramp, kRampStartPercent, kForwardMaxPercent, kSoftStartRampTimeMs);
+    RideForward();
+    motor_state.motor = RideState::RideForward;
+    motor_state.previous_motor = RideState::RideForwardRamp;
+    motor_state.brake_interval_ms = kBrakeIntervalShortMs;
+}
+
+void StartBackwardRamp(uint32_t now_ms)
+{
+    (void)now_ms;
+
+    motor_state.motor_already_stopped = false;
+    motor_state.reached_full_power = false;
+    RampStart(ramp, kRampStartPercent, kBackwardMaxPercent, kSoftStartRampTimeMs);
+    RideBackward();
+    motor_state.motor = RideState::RideBackward;
+    motor_state.previous_motor = RideState::RideBackwardRamp;
+    motor_state.brake_interval_ms = kBrakeIntervalShortMs;
+}
+
+void HandleForwardState(uint32_t now_ms)
+{
+    if (!motor_state.reached_full_power)
+    {
+        motor_state.percent = RampUpdate(ramp);
+        ApplyMotorSpeed(motor_state.percent);
+    }
+
+    if (motor_state.percent >= kForwardMaxPercent)
+    {
+        motor_state.brake_interval_ms = kBrakeIntervalLongMs;
+        motor_state.reached_full_power = true;
+    }
+
+    if (motor_state.rider != RideState::RideForward)
+    {
+        motor_state.motor = RideState::Stop;
+        motor_state.brake_from_time_ms = now_ms;
+    }
+
+    motor_state.previous_motor = RideState::RideForward;
+}
+
+void HandleBackwardState(uint32_t now_ms)
+{
+    if (!motor_state.reached_full_power)
+    {
+        motor_state.percent = RampUpdate(ramp);
+    }
+
+    if (motor_state.percent >= kBackwardMaxPercent)
+    {
+        motor_state.brake_interval_ms = kBrakeIntervalLongMs;
+        motor_state.reached_full_power = true;
+    }
+
+    ApplyMotorSpeed(motor_state.percent);
+
+    if (motor_state.rider != RideState::RideBackward)
+    {
+        motor_state.motor = RideState::Stop;
+        motor_state.brake_from_time_ms = now_ms;
+    }
+
+    motor_state.previous_motor = RideState::RideBackward;
+}
+
+void HandleStopState(uint32_t now_ms)
+{
+    if (!motor_state.motor_already_stopped &&
+        ((now_ms - motor_state.brake_from_time_ms) >= motor_state.brake_interval_ms))
+    {
+        motor_state.brake_from_time_ms = now_ms;
+        motor_state.brake_interval_ms = kBrakeIntervalShortMs;
+
+        if ((motor_state.previous_motor == RideState::RideBackward) ||
+            (motor_state.previous_motor == RideState::RideForward))
         {
-            throttleDebounce.stableState = raw;
+//          if(percent>=90){
+//            motors->MotorSpeed(80);
+//            percent = 80;
+//          }
+//
+//          else if(percent>=80){
+//            motors->MotorSpeed(70);
+//            percent = 70;
+//          }
+//
+//          else if(percent>=70){
+//            motors->MotorSpeed(60);
+//            percent = 60;
+//          }
+//          else
+
+            if (motor_state.percent >= kBrakeHighThresholdPercent)
+            {
+                motor_state.percent = kBrakeHighTargetPercent;
+                ApplyMotorSpeed(motor_state.percent);
+                RampStart(ramp, motor_state.percent, motor_state.percent, 0u);
+            }
+            else if (motor_state.percent >= kBrakeMidThresholdPercent)
+            {
+                motor_state.percent = kBrakeMidTargetPercent;
+                ApplyMotorSpeed(motor_state.percent);
+                RampStart(ramp, motor_state.percent, motor_state.percent, 0u);
+            }
+            else
+            {
+                EnginesStop();
+                motor_state.motor_already_stopped = true;
+            }
+
+            motor_state.reached_full_power = false;
         }
     }
 
-    return throttleDebounce.stableState;
+    motor_state.motor = GetRequestedMotorState(motor_state.rider);
 }
 
-
-rideStatus GetRiderThrottleInfo()
+void ApplyMotorSpeed(uint8_t percent)
 {
-	rideStatus retVal = stop;
-
-	if(GPIO_PIN_SET != HAL_GPIO_ReadPin(Input_PA7_rideForward_GPIO_Port, Input_PA7_rideForward_Pin))
-	{
-		retVal=rideForward;
-	}
-	else if(GPIO_PIN_SET != HAL_GPIO_ReadPin(Input_PA6_RideBackward_GPIO_Port, Input_PA6_RideBackward_Pin))
-	{
-		retVal = rideBackward;
-	}
-
-	return retVal;
+    if (motor != nullptr)
+    {
+        motor->MotorSpeed(percent);
+    }
 }
 
-rideStatus SetMotorBaseOnUserThrottle(rideStatus& throttle, PercentRamp& r)
+void RideForward()
 {
-	  if(throttle == rideForward && motorAlreadyStopped == true)
-		  return rideForwardRamp;
-	  if(throttle == rideForward && motorAlreadyStopped == false)
-	  {
-		  //r.active = true;
-		  //r.start_ms = HAL_GetTick();
-		  //r.from = percent;
-		  return rideForward;
-	  }
-	  else if (throttle == rideBackward && motorAlreadyStopped == true)
-		  return rideBackwardRamp;
-	  if(throttle == rideBackward && motorAlreadyStopped == false)
-	  {
-		  //r.active = true;
-		  //r.start_ms = HAL_GetTick();
-		  //r.from = percent;
-		  return rideBackward;
-	  }
-	  else
-		  return stop;
+    if (GPIO_PIN_SET == HAL_GPIO_ReadPin(Output_PA1_RideBackward_GPIO_Port, Output_PA1_RideBackward_Pin))
+    {
+        HAL_GPIO_WritePin(Output_PA1_RideBackward_GPIO_Port, Output_PA1_RideBackward_Pin, GPIO_PIN_RESET);
+    }
+
+    HAL_GPIO_WritePin(Output_PA0_RideForward_GPIO_Port, Output_PA0_RideForward_Pin, GPIO_PIN_SET);
 }
 
-void RideForward() {
-	if (GPIO_PIN_SET == HAL_GPIO_ReadPin(Output_PA1_RideBackward_GPIO_Port, Output_PA1_RideBackward_Pin)) {
-		HAL_GPIO_WritePin(Output_PA1_RideBackward_GPIO_Port,Output_PA1_RideBackward_Pin, GPIO_PIN_RESET);
-		HAL_Delay(500);
-	}
+void RideBackward()
+{
+    if (GPIO_PIN_SET == HAL_GPIO_ReadPin(Output_PA0_RideForward_GPIO_Port, Output_PA0_RideForward_Pin))
+    {
+        HAL_GPIO_WritePin(Output_PA0_RideForward_GPIO_Port, Output_PA0_RideForward_Pin, GPIO_PIN_RESET);
+    }
 
-	HAL_GPIO_WritePin(Output_PA0_RideForward_GPIO_Port,
-	Output_PA0_RideForward_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(Output_PA1_RideBackward_GPIO_Port, Output_PA1_RideBackward_Pin, GPIO_PIN_SET);
 }
 
-void RideBackward() {
-	if (GPIO_PIN_SET == HAL_GPIO_ReadPin(Output_PA0_RideForward_GPIO_Port, Output_PA0_RideForward_Pin)) {
-		HAL_GPIO_WritePin(Output_PA0_RideForward_GPIO_Port, Output_PA0_RideForward_Pin, GPIO_PIN_RESET);
-		HAL_Delay(500);
-	}
+void EnginesStop()
+{
+    motor_state.percent = 0u;
+    ApplyMotorSpeed(motor_state.percent);
 
-	HAL_GPIO_WritePin(Output_PA1_RideBackward_GPIO_Port,
-	Output_PA1_RideBackward_Pin, GPIO_PIN_SET);
-}
-
-void EnginesStop() {
-	percent = 0;
-	motors->MotorSpeed(percent);
-	HAL_Delay(200);
-
-	HAL_GPIO_WritePin(Output_PA0_RideForward_GPIO_Port,
-	Output_PA0_RideForward_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Output_PA1_RideBackward_GPIO_Port,
-	Output_PA1_RideBackward_Pin, GPIO_PIN_RESET);
-
+    HAL_GPIO_WritePin(Output_PA0_RideForward_GPIO_Port, Output_PA0_RideForward_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(Output_PA1_RideBackward_GPIO_Port, Output_PA1_RideBackward_Pin, GPIO_PIN_RESET);
 }
 
 /* USER CODE END 4 */
@@ -497,7 +557,7 @@ void Error_Handler(void)
 }
 #ifdef USE_FULL_ASSERT
 /**
-  * @brief  Reports the name of the source file and the source line number
+  * @brief  Reports the name of the source file name and the source line number
   *         where the assert_param error has occurred.
   * @param  file: pointer to the source file name
   * @param  line: assert_param error line source number
