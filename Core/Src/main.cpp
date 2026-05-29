@@ -110,6 +110,7 @@ void SystemClock_Config(void);
 
 void RampStart(PercentRamp& ramp, uint8_t from, uint8_t to, uint32_t duration_ms);
 uint8_t RampUpdate(PercentRamp& ramp);
+void CancelActiveRamp();
 
 void InitThrottleDebounce();
 RideState DebounceThrottle_Update();
@@ -322,6 +323,17 @@ uint8_t RampUpdate(PercentRamp& ramp)
     return ramp.value;
 }
 
+void CancelActiveRamp()
+{
+    ramp.active = false;
+    ramp.from = motor_state.percent;
+    ramp.value = motor_state.percent;
+    ramp.target = motor_state.percent;
+    ramp.duration_ms = 0u;
+    ramp.start_ms = HAL_GetTick();
+    motor_state.reached_full_power = false;
+}
+
 void InitThrottleDebounce()
 {
     throttle_debounce.stable_state = RideState::Stop;
@@ -379,7 +391,13 @@ RideState GetRequestedMotorState(RideState throttle)
 
 void StartForwardRamp(uint32_t now_ms)
 {
-    (void)now_ms;
+    if (motor_state.rider != RideState::RideForward)
+    {
+        CancelActiveRamp();
+        motor_state.motor = RideState::Stop;
+        motor_state.brake_from_time_ms = now_ms;
+        return;
+    }
 
     motor_state.motor_already_stopped = false;
     motor_state.reached_full_power = false;
@@ -392,7 +410,13 @@ void StartForwardRamp(uint32_t now_ms)
 
 void StartBackwardRamp(uint32_t now_ms)
 {
-    (void)now_ms;
+    if (motor_state.rider != RideState::RideBackward)
+    {
+        CancelActiveRamp();
+        motor_state.motor = RideState::Stop;
+        motor_state.brake_from_time_ms = now_ms;
+        return;
+    }
 
     motor_state.motor_already_stopped = false;
     motor_state.reached_full_power = false;
@@ -405,6 +429,15 @@ void StartBackwardRamp(uint32_t now_ms)
 
 void HandleForwardState(uint32_t now_ms)
 {
+    if (motor_state.rider != RideState::RideForward)
+    {
+        CancelActiveRamp();
+        motor_state.motor = RideState::Stop;
+        motor_state.brake_from_time_ms = now_ms;
+        motor_state.previous_motor = RideState::RideForward;
+        return;
+    }
+
     if (!motor_state.reached_full_power)
     {
         motor_state.percent = RampUpdate(ramp);
@@ -417,17 +450,20 @@ void HandleForwardState(uint32_t now_ms)
         motor_state.reached_full_power = true;
     }
 
-    if (motor_state.rider != RideState::RideForward)
-    {
-        motor_state.motor = RideState::Stop;
-        motor_state.brake_from_time_ms = now_ms;
-    }
-
     motor_state.previous_motor = RideState::RideForward;
 }
 
 void HandleBackwardState(uint32_t now_ms)
 {
+    if (motor_state.rider != RideState::RideBackward)
+    {
+        CancelActiveRamp();
+        motor_state.motor = RideState::Stop;
+        motor_state.brake_from_time_ms = now_ms;
+        motor_state.previous_motor = RideState::RideBackward;
+        return;
+    }
+
     if (!motor_state.reached_full_power)
     {
         motor_state.percent = RampUpdate(ramp);
@@ -440,13 +476,6 @@ void HandleBackwardState(uint32_t now_ms)
     }
 
     ApplyMotorSpeed(motor_state.percent);
-
-    if (motor_state.rider != RideState::RideBackward)
-    {
-        motor_state.motor = RideState::Stop;
-        motor_state.brake_from_time_ms = now_ms;
-    }
-
     motor_state.previous_motor = RideState::RideBackward;
 }
 
