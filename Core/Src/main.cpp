@@ -91,7 +91,7 @@ constexpr uint8_t kBrakeHighThresholdPercent = 60u;
 constexpr uint8_t kBrakeMidThresholdPercent = 50u;
 constexpr uint8_t kBrakeHighTargetPercent = 50u;
 constexpr uint8_t kBrakeMidTargetPercent = 40u;
-
+//important
 constexpr uint32_t kThrottleDebounceTimeMs = 100u;
 constexpr uint32_t kSoftStartRampTimeMs = 6000u;
 constexpr uint32_t kBrakeIntervalShortMs = 200u;
