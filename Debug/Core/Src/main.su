@@ -1,11 +1,18 @@
-../Core/Src/main.cpp:103:5:int main()	88	static
-../Core/Src/main.cpp:313:6:void SystemClock_Config()	88	static
-../Core/Src/main.cpp:356:6:void RampStart(PercentRamp&, uint8_t, uint8_t, uint32_t)	32	static
-../Core/Src/main.cpp:366:9:uint8_t RampUpdate(PercentRamp&)	40	static
-../Core/Src/main.cpp:388:12:rideStatus DebounceThrottle_Update()	24	static
-../Core/Src/main.cpp:410:12:rideStatus GetRiderThrottleInfo()	16	static
-../Core/Src/main.cpp:426:12:rideStatus SetMotorBaseOnUserThrottle(rideStatus&, PercentRamp&)	16	static
-../Core/Src/main.cpp:450:6:void RideForward()	8	static
-../Core/Src/main.cpp:460:6:void RideBackward()	8	static
-../Core/Src/main.cpp:470:6:void EnginesStop()	8	static
-../Core/Src/main.cpp:488:6:void Error_Handler()	8	static,ignoring_inline_asm
+../Core/Src/main.cpp:140:5:int main()	64	static
+../Core/Src/main.cpp:229:6:void SystemClock_Config()	88	static
+../Core/Src/main.cpp:272:6:void RampStart(PercentRamp&, uint8_t, uint8_t, uint32_t)	32	static
+../Core/Src/main.cpp:287:9:uint8_t RampUpdate(PercentRamp&)	64	static
+../Core/Src/main.cpp:325:6:void InitThrottleDebounce()	8	static
+../Core/Src/main.cpp:332:11:RideState DebounceThrottle_Update()	24	static
+../Core/Src/main.cpp:350:11:RideState GetRiderThrottleInfo()	8	static
+../Core/Src/main.cpp:365:11:RideState GetRequestedMotorState(RideState)	16	static
+../Core/Src/main.cpp:380:6:void StartForwardRamp(uint32_t)	16	static
+../Core/Src/main.cpp:393:6:void StartBackwardRamp(uint32_t)	16	static
+../Core/Src/main.cpp:406:6:void HandleForwardState(uint32_t)	16	static
+../Core/Src/main.cpp:429:6:void HandleBackwardState(uint32_t)	16	static
+../Core/Src/main.cpp:453:6:void HandleStopState(uint32_t)	16	static
+../Core/Src/main.cpp:490:6:void ApplyMotorSpeed(uint8_t)	16	static
+../Core/Src/main.cpp:498:6:void RideForward()	8	static
+../Core/Src/main.cpp:508:6:void RideBackward()	8	static
+../Core/Src/main.cpp:518:6:void EnginesStop()	8	static
+../Core/Src/main.cpp:533:6:void Error_Handler()	8	static,ignoring_inline_asm

@@ -1,8 +1,8 @@
+../Core/Src/MotorDriver.cpp:15:10:static uint16_t MotorPwm::ClampPercent(uint16_t)	2
 ../Core/Inc/MotorDriver.hpp:15:7:constexpr IMotor::IMotor()	1
-../Core/Inc/MotorDriver.hpp:17:10:IMotor::~IMotor()	1
-../Core/Inc/MotorDriver.hpp:17:10:virtual IMotor::~IMotor()	1
-../Core/Src/MotorDriver.cpp:10:1:MotorPwm::MotorPwm(TIM_HandleTypeDef*, uint32_t, uint16_t, uint16_t, uint16_t, uint16_t, uint16_t)	1
-../Core/Src/MotorDriver.cpp:22:6:virtual void MotorPwm::MotorRotationTurn(uint8_t)	1
-../Core/Src/MotorDriver.cpp:94:6:virtual void MotorPwm::MotorSpeed(uint8_t)	27
+../Core/Inc/MotorDriver.hpp:18:13:IMotor::~IMotor()	1
+../Core/Inc/MotorDriver.hpp:18:13:virtual IMotor::~IMotor()	1
+../Core/Src/MotorDriver.cpp:20:1:MotorPwm::MotorPwm(TIM_HandleTypeDef*, uint32_t, uint16_t, uint16_t, uint16_t, uint16_t, uint16_t)	4
+../Core/Src/MotorDriver.cpp:119:6:virtual void MotorPwm::MotorSpeed(uint8_t)	28
 ../Core/Inc/MotorDriver.hpp:22:7:MotorPwm::~MotorPwm()	1
 ../Core/Inc/MotorDriver.hpp:22:7:virtual MotorPwm::~MotorPwm()	1

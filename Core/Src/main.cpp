@@ -85,8 +85,8 @@ namespace
 constexpr uint8_t kPercentMin = 0u;
 constexpr uint8_t kPercentMax = 100u;
 constexpr uint8_t kRampStartPercent = 5u;
-constexpr uint8_t kForwardMaxPercent = 90u;
-constexpr uint8_t kBackwardMaxPercent = 90u;
+constexpr uint8_t kForwardMaxPercent = 80u;
+constexpr uint8_t kBackwardMaxPercent = 80u;
 constexpr uint8_t kBrakeHighThresholdPercent = 60u;
 constexpr uint8_t kBrakeMidThresholdPercent = 50u;
 constexpr uint8_t kBrakeHighTargetPercent = 50u;
@@ -94,8 +94,8 @@ constexpr uint8_t kBrakeMidTargetPercent = 40u;
 
 constexpr uint32_t kThrottleDebounceTimeMs = 100u;
 constexpr uint32_t kSoftStartRampTimeMs = 6000u;
-constexpr uint32_t kBrakeIntervalShortMs = 500u;
-constexpr uint32_t kBrakeIntervalLongMs = 800u;
+constexpr uint32_t kBrakeIntervalShortMs = 200u;
+constexpr uint32_t kBrakeIntervalLongMs = 300u;
 
 PercentRamp ramp;
 DebounceThrottle throttle_debounce;
@@ -461,21 +461,6 @@ void HandleStopState(uint32_t now_ms)
         if ((motor_state.previous_motor == RideState::RideBackward) ||
             (motor_state.previous_motor == RideState::RideForward))
         {
-//          if(percent>=90){
-//            motors->MotorSpeed(80);
-//            percent = 80;
-//          }
-//
-//          else if(percent>=80){
-//            motors->MotorSpeed(70);
-//            percent = 70;
-//          }
-//
-//          else if(percent>=70){
-//            motors->MotorSpeed(60);
-//            percent = 60;
-//          }
-//          else
 
             if (motor_state.percent >= kBrakeHighThresholdPercent)
             {

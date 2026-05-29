@@ -58,34 +58,34 @@ $(wildcard ../makefile.init) \
 $(wildcard ../makefile.targets) \
 
 
-BUILD_ARTIFACT_NAME := 14.MotorDriver
+BUILD_ARTIFACT_NAME := STM32_14.MotorDriver
 BUILD_ARTIFACT_EXTENSION := elf
 BUILD_ARTIFACT_PREFIX :=
 BUILD_ARTIFACT := $(BUILD_ARTIFACT_PREFIX)$(BUILD_ARTIFACT_NAME)$(if $(BUILD_ARTIFACT_EXTENSION),.$(BUILD_ARTIFACT_EXTENSION),)
 
 # Add inputs and outputs from these tool invocations to the build variables 
 EXECUTABLES += \
-14.MotorDriver.elf \
+STM32_14.MotorDriver.elf \
 
 MAP_FILES += \
-14.MotorDriver.map \
+STM32_14.MotorDriver.map \
 
 SIZE_OUTPUT += \
 default.size.stdout \
 
 OBJDUMP_LIST += \
-14.MotorDriver.list \
+STM32_14.MotorDriver.list \
 
 
 # All Target
 all: main-build
 
 # Main-build Target
-main-build: 14.MotorDriver.elf secondary-outputs
+main-build: STM32_14.MotorDriver.elf secondary-outputs
 
 # Tool invocations
-14.MotorDriver.elf 14.MotorDriver.map: $(OBJS) $(USER_OBJS) C:\Users\wawer\Desktop\GitHub\STM32_REPO\14.MotorDriver\STM32G030F6PX_FLASH.ld makefile objects.list $(OPTIONAL_TOOL_DEPS)
-	arm-none-eabi-g++ -o "14.MotorDriver.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m0plus -T"C:\Users\wawer\Desktop\GitHub\STM32_REPO\14.MotorDriver\STM32G030F6PX_FLASH.ld" --specs=nosys.specs -Wl,-Map="14.MotorDriver.map" -Wl,--gc-sections -static --specs=nano.specs -mfloat-abi=soft -mthumb -Wl,--start-group -lc -lm -lstdc++ -lsupc++ -Wl,--end-group
+STM32_14.MotorDriver.elf STM32_14.MotorDriver.map: $(OBJS) $(USER_OBJS) C:\Users\waweroIT\Desktop\GitProjects\STM32_14.MotorDriver\STM32G030F6PX_FLASH.ld makefile objects.list $(OPTIONAL_TOOL_DEPS)
+	arm-none-eabi-g++ -o "STM32_14.MotorDriver.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m0plus -T"C:\Users\waweroIT\Desktop\GitProjects\STM32_14.MotorDriver\STM32G030F6PX_FLASH.ld" --specs=nosys.specs -Wl,-Map="STM32_14.MotorDriver.map" -Wl,--gc-sections -static --specs=nano.specs -mfloat-abi=soft -mthumb -Wl,--start-group -lc -lm -lstdc++ -lsupc++ -Wl,--end-group
 	@echo 'Finished building target: $@'
 	@echo ' '
 
@@ -94,14 +94,14 @@ default.size.stdout: $(EXECUTABLES) makefile objects.list $(OPTIONAL_TOOL_DEPS)
 	@echo 'Finished building: $@'
 	@echo ' '
 
-14.MotorDriver.list: $(EXECUTABLES) makefile objects.list $(OPTIONAL_TOOL_DEPS)
-	arm-none-eabi-objdump -h -S $(EXECUTABLES) > "14.MotorDriver.list"
+STM32_14.MotorDriver.list: $(EXECUTABLES) makefile objects.list $(OPTIONAL_TOOL_DEPS)
+	arm-none-eabi-objdump -h -S $(EXECUTABLES) > "STM32_14.MotorDriver.list"
 	@echo 'Finished building: $@'
 	@echo ' '
 
 # Other Targets
 clean:
-	-$(RM) 14.MotorDriver.elf 14.MotorDriver.list 14.MotorDriver.map default.size.stdout
+	-$(RM) STM32_14.MotorDriver.elf STM32_14.MotorDriver.list STM32_14.MotorDriver.map default.size.stdout
 	-@echo ' '
 
 secondary-outputs: $(SIZE_OUTPUT) $(OBJDUMP_LIST)
